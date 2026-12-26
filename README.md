@@ -1,4 +1,6 @@
 # ShotFinder 0.1 (etap 1)
+Shot Finder to aplikacja typu frame tyle że na Android
+
 Aparat CameraX, zapis do Pictures/ShotFinder, lampa, zoom, przedni/tylny aparat. Analizy AI jeszcze nie ma.
 Android 10 lub nowszy.
 
