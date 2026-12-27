@@ -3,6 +3,12 @@ package pl.shotfinder.app.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.view.Surface
+import java.util.concurrent.Executors
+import pl.shotfinder.app.analysis.DetectedBox
+import pl.shotfinder.app.analysis.ObjectAnalyzer
 import android.net.Uri
 import android.provider.Settings
 import android.util.Size
@@ -85,7 +91,7 @@ fun CameraApp(activity: ComponentActivity) {
 @Composable
 private fun CameraScreen(activity: ComponentActivity) {
     val camera = remember {
-        LifecycleCameraController(activity).apply { setEnabledUseCases(CameraController.IMAGE_CAPTURE) }
+        LifecycleCameraController(activity).apply { setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS) }
     }
     var front by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
@@ -95,6 +101,8 @@ private fun CameraScreen(activity: ComponentActivity) {
     val shutterFlash = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val shutterScale by animateFloatAsState(if (busy) 0.82f else 1f, label = "shutter")
+    var boxes by remember { mutableStateOf(emptyList<DetectedBox>()) }
+    var labels by remember { mutableStateOf(true) }
 
     DisposableEffect(camera) {
         val observer = Observer<ZoomState> { zoom = it.zoomRatio }
@@ -106,9 +114,32 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
     LaunchedEffect(front) {
+        boxes = emptyList()
         camera.cameraSelector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
     }
     LaunchedEffect(flash) { camera.imageCaptureFlashMode = flash }
+
+    DisposableEffect(camera) {
+        val executor = Executors.newSingleThreadExecutor()
+        val analyzer = ObjectAnalyzer(activity.applicationContext) { found, rotation, hasLabels ->
+            activity.runOnUiThread {
+                // z układu "góra = góra świata" na pionowy podgląd
+                val portrait = camera.cameraInfo?.getSensorRotationDegrees(Surface.ROTATION_0) ?: 90
+                val matrix = Matrix().apply {
+                    postRotate(((portrait - rotation + 360) % 360).toFloat(), 0.5f, 0.5f)
+                    if (front) postScale(-1f, 1f, 0.5f, 0.5f)
+                }
+                boxes = found.map { box -> box.copy(rect = RectF(box.rect).also { matrix.mapRect(it) }) }
+                labels = hasLabels
+            }
+        }
+        camera.setImageAnalysisAnalyzer(executor, analyzer)
+        onDispose {
+            camera.clearImageAnalysisAnalyzer()
+            executor.execute { analyzer.close() }
+            executor.shutdown()
+        }
+    }
 
     val thumbnail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, lastPhoto) {
         value = lastPhoto?.let { uri ->
@@ -137,6 +168,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 factory = { PreviewView(it).apply { controller = camera } },
                 modifier = Modifier.fillMaxSize()
             )
+            DetectionOverlay(boxes, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
             Text(
                 String.format(Locale.US, "%.1f×", zoom), color = Accent, fontWeight = FontWeight.Bold,
@@ -147,7 +179,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             )
         }
         Text(
-            "Dotknij, aby wyostrzyć · uszczypnij, aby przybliżyć", color = Color.Gray, fontSize = 12.sp,
+            "Obiekty: ${boxes.size}" + if (labels) " · dotknij, aby wyostrzyć" else " · brak modelu nazw", color = Color.Gray, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(8.dp)
         )
         Row(

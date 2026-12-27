@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,8 +12,9 @@ android {
         applicationId = "pl.shotfinder.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,4 +34,21 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+    implementation("com.google.mlkit:object-detection:17.0.2")
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
 }
+
+// Pobiera model przy budowaniu (nie trzymamy go w repozytorium).
+val model = file("src/main/assets/efficientdet_lite0.tflite")
+val fetchModel = tasks.register("fetchModel") {
+    doLast {
+        if (!model.exists()) {
+            model.parentFile.mkdirs()
+            val part = File(model.path + ".part")
+            URI("https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite")
+                .toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            check(part.renameTo(model)) { "Nie zapisano modelu" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchModel) }
