@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - run: |
-          set -o pipefail
+          set -o pipefail ; unzip -o -q ShotFinder-0.3.zip
           sh gradlew assembleDebug --no-daemon 2>&1 | tee build.log || {
             grep -E -A3 '^e:|error:|What went wrong' build.log | head -25 | while read -r l; do echo "::error::$l"; done
             exit 1
